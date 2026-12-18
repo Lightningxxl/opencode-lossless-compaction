@@ -1,4 +1,4 @@
-# 九段式 Compaction
+# opencode-lossless-compaction（九段式高保真 Compaction）
 
 [English](README.md)
 
@@ -102,7 +102,7 @@ npm run typecheck
 OpenCode 通过 `package.json` 的 `exports["."]` 找到入口，全局插件目录软链整个仓库以加载本地 `gpt-tokenizer` 依赖：
 
 ```text
-~/.config/opencode/plugins/compaction-nine-section → ~/Projects/opencode-compaction-nine-section/
+~/.config/opencode/plugins/opencode-lossless-compaction → ~/Projects/opencode-lossless-compaction/
 ```
 
 安装到另一台机器：
@@ -110,5 +110,5 @@ OpenCode 通过 `package.json` 的 `exports["."]` 找到入口，全局插件目
 ```sh
 npm ci --ignore-scripts
 mkdir -p ~/.config/opencode/plugins
-ln -s "$PWD" ~/.config/opencode/plugins/compaction-nine-section
+ln -s "$PWD" ~/.config/opencode/plugins/opencode-lossless-compaction
 ```

@@ -1,5 +1,5 @@
 {
-  "name": "opencode-compaction-nine-section",
+  "name": "opencode-lossless-compaction",
   "description": "OpenCode V2 plugin for structured nine-section compaction with cross-model native multi-turn recent history",
   "license": "MIT",
   "private": true,

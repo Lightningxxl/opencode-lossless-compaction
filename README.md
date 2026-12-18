@@ -1,4 +1,4 @@
-# opencode-compaction-nine-section
+# opencode-lossless-compaction
 
 [中文文档](README.zh-CN.md)
 
@@ -50,11 +50,11 @@ Priority decays by 1 for every 20 newer tool/context records. Under budget press
 ## Installation
 
 ```sh
-git clone https://github.com/Lightningxxl/opencode-compaction-nine-section.git
-cd opencode-compaction-nine-section
+git clone https://github.com/Lightningxxl/opencode-lossless-compaction.git
+cd opencode-lossless-compaction
 npm ci --ignore-scripts
 mkdir -p ~/.config/opencode/plugins
-ln -s "$PWD" ~/.config/opencode/plugins/compaction-nine-section
+ln -s "$PWD" ~/.config/opencode/plugins/opencode-lossless-compaction
 ```
 
 Restart the OpenCode server to load the plugin.

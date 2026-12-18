@@ -204,42 +204,12 @@ test("repeat compaction carries a bounded suffix across the checkpoint without r
   expect(next.prompt.split("/work")).toHaveLength(2)
 })
 
-test("the last inline checkpoint stays readable until its first indexed compaction", async () => {
-  const metadata = { keepID: null, nineSection: { cost: 123, blocks: [
-    { messageID: "u", kind: "user", text: "保留我" },
-    { messageID: "a", kind: "exec", text: "旧回执", call: { name: "shell", id: "t", input: { command: "pwd" }, failed: false } },
-  ] } }
-  const prev = { ...user("c", "<conversation-checkpoint>旧摘要</conversation-checkpoint>"), metadata }
-  const expected = [user("u", "保留我"), assistant("a", call("t", "shell", { command: "pwd" })), result("t", "shell", "旧回执")]
-  const current = [{ id: "c", type: "compaction", status: "completed", metadata }]
-  const next = await compact([prev, user("new", "继续")], { current })
-  expect(next.recent).toEqual([...expected, user("new", "继续")])
-  expect(next.metadata.recent).toContain("旧回执")
-  expect(next.metadata.nineSection).not.toHaveProperty("blocks")
-  expect(next.metadata.nineSection.index).toHaveLength(3)
-})
-
 test("the previous host tail yields its tool payload before either old or new dialogue", async () => {
   const recent = `[User]: FIRST\n\n[Assistant]: ANSWER\n[Assistant tool call]: shell({})\n[Tool result]: ${" a".repeat(3000)}`
   const current = [{ type: "compaction", id: "c", status: "completed", metadata: { keepID: "old", recent } }]
   const previous = `<conversation-checkpoint>\n<summary>OLD</summary>\n\n<recent-context>\n${recent}\n</recent-context>\n</conversation-checkpoint>`
   const next = await compact([user("c", previous), user("new", "LAST")], { current, input: 8000 })
   expect(next.recent.map(m => [m.role, m.content[0].text])).toEqual([["user", "FIRST"], ["assistant", "ANSWER"], ["user", "LAST"]])
-})
-
-test("the indexed text checkpoint migrates once without turning quoted labels into roles or inventing tool IDs", async () => {
-  const quote = "要求\n\n[Assistant]: 引文"
-  const old = `[User]: ${quote}`
-  const note = "[Tool call: shell]\ncommand=pwd\n[Tool result: shell]\n/home"
-  const recent = `${old}\n\n${note}`
-  const metadata = { keepID: null, recent, recentParts: [["user", old.length, 0], ["exec", note.length, 30]] }
-  const current = [{ type: "compaction", id: "c", status: "completed", metadata }]
-  const previous = `<conversation-checkpoint>\n<summary>OLD</summary>\n\n<recent-context>\n${recent}\n</recent-context>\n</conversation-checkpoint>`
-  const next = await compact([user("c", previous), user("new", "LAST")], { current })
-  expect(next.prompt.split(quote)).toHaveLength(2)
-  expect(next.recent[0].content).toEqual([text(quote)])
-  expect(next.recent.map(m => m.role)).toEqual(["user", "user", "user"])
-  expect(next.metadata).not.toHaveProperty("recentParts")
 })
 
 test("old errors eventually yield to fresh tool results; repeated compaction still protects verbatim text", async () => {

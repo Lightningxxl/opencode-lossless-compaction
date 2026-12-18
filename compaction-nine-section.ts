@@ -326,31 +326,16 @@ function nativeMessages(blocks: readonly Block[]) {
   return messages
 }
 
-// Import an existing text checkpoint once, at its next compaction. Only the
-// old layout knows where quoted labels end. Historical tool notes lack IDs.
-function textCheckpoint(recent: string, layout: unknown): Block[] {
+// Import a host keepID text checkpoint once, at its next compaction.
+function hostTextCheckpoint(recent: string): Block[] {
   if (!recent) return []
-  const decode = (kind: Kind, text: string): Block => {
-    if (kind === "user") return { kind, text: text.replace(/^\[User\]: /, "") }
-    if (kind === "assistant") return { kind, text: text.replace(/^\[Assistant\]: /, "") }
-    return { kind, text }
-  }
-  if (!Array.isArray(layout)) {
-    // OC's own keepID checkpoints have labeled messages but no structural index.
-    return recent.split(/\n\n(?=\[(?:User|Assistant|Synthetic context|Shell)\]: )|\n{1,2}(?=\[Assistant tool call\]: )/)
-      .map(text => decode(text.startsWith("[User]: ") ? "user" : text.startsWith("[Assistant]: ") ? "assistant" : "context", text))
-  }
-  if (!layout.every(p => Array.isArray(p) && p.length === 3
-    && (p[0] === "user" || p[0] === "assistant" || Object.hasOwn(PRIORITY, p[0]))
-    && Number.isSafeInteger(p[1]) && p[1] > 0
-    && Number.isSafeInteger(p[2]) && p[2] >= 0 && p[2] < p[1])
-    || layout.reduce((sum, p) => sum + p[1] + 2, -2) !== recent.length) throw new Error("invalid checkpoint layout")
-  let offset = 0
-  return layout.map(([kind, n]: [Kind, number, number]) => {
-    const text = recent.slice(offset, offset + n)
-    offset += n + 2
-    return decode(kind, text)
-  })
+  return recent
+    .split(/\n\n(?=\[(?:User|Assistant|Synthetic context|Shell)\]: )|\n{1,2}(?=\[Assistant tool call\]: )/)
+    .map(text => {
+      if (text.startsWith("[User]: ")) return { kind: "user", text: text.replace(/^\[User\]: /, "") }
+      if (text.startsWith("[Assistant]: ")) return { kind: "assistant", text: text.replace(/^\[Assistant\]: /, "") }
+      return { kind: "context", text }
+    })
 }
 
 interface Tail {
@@ -359,8 +344,8 @@ interface Tail {
 }
 
 function checkpointBlocks(metadata?: Record<string, unknown>): Block[] | undefined {
-  const saved = metadata?.nineSection as { index: IndexedBlock[] } | { blocks: Block[] } | undefined
-  if (!saved) return
+  const saved = metadata?.nineSection as { index?: IndexedBlock[] } | undefined
+  if (!saved || !Array.isArray(saved.index)) return
   const recent = metadata?.recent
   let previous = 0
   function read([start, end]: Span) {
@@ -369,18 +354,16 @@ function checkpointBlocks(metadata?: Record<string, unknown>): Block[] | undefin
     previous = end
     return recent.slice(start, end)
   }
-  // The first multi-turn release stored inline blocks. Read those until the
-  // session's next compaction, which always writes the indexed format.
-  const blocks = "index" in saved ? saved.index.map(({ call, text, ...part }) => {
+  const blocks = saved.index.map(({ call, text, ...part }) => {
     const tool = call && { ...call, input: JSON.parse(read(call.input)) }
     return { ...part, call: tool, text: read(text) }
-  }) : saved.blocks
-  if (!Array.isArray(blocks) || !blocks.every(b => b && typeof b.text === "string"
+  })
+  if (!blocks.every(b => b && typeof b.text === "string"
       && (b.messageID === undefined || typeof b.messageID === "string")
       && ["user", "assistant", "read", "context", "exec", "change", "important"].includes(b.kind)
       && (!b.call || (typeof b.call.id === "string" && b.call.id && typeof b.call.name === "string"
         && typeof b.call.failed === "boolean" && "input" in b.call)))) throw new Error("invalid nine-section history")
-  if ("index" in saved && (typeof recent !== "string" || previous !== recent.length))
+  if (typeof recent !== "string" || previous !== recent.length)
     throw new Error("incomplete nine-section index")
   return blocks
 }
@@ -413,7 +396,7 @@ function prepareTranscript(messages: SessionCompaction["messages"], current: Ses
       entries.push({ kind: "checkpoint", text: withoutRecent(header, kept) })
       const blocks = checkpointBlocks(source.metadata)
       if (blocks) entries.push(...blocks)
-      else if (typeof kept === "string") entries.push(...textCheckpoint(kept, source.metadata?.recentParts))
+      else if (typeof kept === "string") entries.push(...hostTextCheckpoint(kept))
       continue
     }
     if (source?.type === "shell") {

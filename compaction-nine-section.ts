@@ -6,6 +6,7 @@ import { inputWindow, limits, tokens } from "./budget.ts"
 const LOG = `${process.env.HOME}/.local/share/opencode/compaction-nine-section.log`
 
 const CHECKPOINT_SHARE = 0.30
+const TOOL_FLOOR_SHARE = 0.20 // 超长会话中为最新高价值/执行工具保留的弹性保底上限
 const REQUEST_RESERVE = 1024 // provider variance and host notices
 const RECENT_KEEP_COUNT = 20
 const RECENT_READ_COUNT = 10
@@ -462,26 +463,58 @@ function fitTranscript(entries: Block[], budget: number, target: "writer" | "ans
   let rows = entries
     .filter(p => target === "writer" || !["checkpoint", "system", "reasoning"].includes(p.kind))
     .map(p => ({ ...p, cost: measure(p) }))
-  // Determine the longest dialogue suffix with *zero* tool spend first. If
-  // dropping a large early message frees space, its successors can use it.
+  // Keep the longest contiguous dialogue suffix first, reserving an elastic
+  // floor (up to 20% of budget, only for newer non-read tools already inside
+  // the kept suffix) so ancient dialogue cannot crowd out just-finished CLI
+  // or edit evidence without ever wasting space on tools that get sliced off.
   if (target === "answer") {
-    let remaining = budget
+    const toolFloor = Math.floor(budget * TOOL_FLOOR_SHARE)
+    let used = 0
     let first = rows.length
+    let keptToolCost = 0
+    let keptTools = 0
+    let pendingToolCost = 0
+    let pendingTools = 0
+    const commitPending = () => {
+      if (!pendingTools) return
+      const take = Math.min(pendingTools, RECENT_KEEP_COUNT - keptTools)
+      if (take > 0) {
+        keptToolCost += pendingToolCost
+        keptTools += take
+      }
+      pendingToolCost = 0
+      pendingTools = 0
+    }
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i]
-      if (row.kind !== "user" && row.kind !== "assistant") continue
-      if (row.cost > remaining) {
-        if (first === rows.length) {
+      if (row.kind !== "user" && row.kind !== "assistant") {
+        if (keptTools + pendingTools < RECENT_KEEP_COUNT
+          && (row.kind === "important" || row.kind === "change" || row.kind === "exec")) {
+          pendingToolCost += row.cost
+          pendingTools++
+        }
+        continue
+      }
+      if (first === rows.length) {
+        if (row.cost > budget) {
           const text = fitText(row.text, budget, s => measure({ ...row, text: s }))
           if (!text) return { blocks: [], cost: 0 }
           const block = { kind: row.kind, messageID: row.messageID, text }
           return { blocks: [block], cost: measure(block) }
         }
+        used += row.cost
+        first = i
+        commitPending()
+        continue
+      }
+      const reserved = Math.min(toolFloor, keptToolCost)
+      if (used + row.cost > budget - reserved) {
         rows = rows.slice(first)
         break
       }
-      remaining -= row.cost
+      used += row.cost
       first = i
+      commitPending()
     }
   }
   let total = rows.reduce((sum, row) => sum + row.cost, 0)

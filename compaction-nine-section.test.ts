@@ -123,7 +123,7 @@ test("30% of answer input includes system, tools, summary and reserve; never ski
   expect(exhausted.recent).toEqual([])
 })
 
-test("all dialogue wins over even a failed call, and older errors win over newer reads", async () => {
+test("dialogue stays prioritized within its 80% share, and older errors win over newer reads", async () => {
   const body = " assistant".repeat(1050)
   const messages = [user("old", "earlier"), assistant("a", text(body), call("a", "shell", { command: "old" }),
     call("b", "read", { path: "new" })),
@@ -132,7 +132,7 @@ test("all dialogue wins over even a failed call, and older errors win over newer
       result: { type: "error", value: { error: { message: "EXIT" + " bad".repeat(270) } } } }] },
     user("latest", "last")]
   const tight = await compact(messages, { input: 7700 })
-  expect(tight.recent).toEqual([user("old", "earlier"), assistant("a", text(body)), user("latest", "last")])
+  expect(tight.recent).toEqual([assistant("a", text(body)), user("latest", "last")])
   const medium = await compact(messages, { input: 8900 })
   expect(medium.recent[1]).toEqual(assistant("a", text(body), call("a", "shell", { command: "old" })))
   expect(medium.recent[2].content[0]).toMatchObject({ id: "a", name: "shell", result: { type: "error" } })
@@ -272,4 +272,29 @@ test("subagent reports keep up to 16k chars verbatim while background shell stay
   expect(prompt).toContain("MIDDLE-FINDING")
   expect(bg2Out).toContain("omitted")
   expect(bg2Out).not.toContain("SHELL-MIDDLE")
+})
+
+test("elastic 20% tool floor protects recent CLI/edit results from ancient dialogue without wasting space when idle", async () => {
+  // Long dialogue history followed by a fresh edit + shell run that would otherwise be crowded out to zero.
+  const oldTurns: unknown[] = []
+  for (let i = 0; i < 12; i++) {
+    oldTurns.push(user(`u${i}`, `old-turn-${i} ` + "history ".repeat(140)))
+    oldTurns.push(assistant(`a${i}`, text(`old-reply-${i} ` + "context ".repeat(140))))
+  }
+  const fresh = [
+    user("u-now", "扫一遍异常处理并修复"),
+    assistant("a-now", text("正在修改"), call("e1", "edit", { path: "chat_zh.py" }), call("s1", "shell", { command: "pytest" })),
+    result("e1", "edit", "updated chat_zh.py"),
+    result("s1", "shell", "PASS: 42 tests passed in chat_zh.py"),
+  ]
+  // input=14_000 -> target=4200, overhead~1150, room~3050; 20% tool floor ~610 tokens.
+  const withTools = await compact([...oldTurns, ...fresh], { input: 14_000 })
+  const toolIds = withTools.recent.filter((m: any) => m.role === "tool").map((m: any) => m.content[0].id)
+  expect(toolIds).toContain("e1")
+  expect(toolIds).toContain("s1")
+  expect(withTools.recent.some((m: any) => m.id === "u-now")).toBe(true)
+
+  // Without recent tools, the full room goes to dialogue (zero wasted floor).
+  const dialogueOnly = await compact(oldTurns, { input: 14_000 })
+  expect(dialogueOnly.recent.length).toBeGreaterThan(withTools.recent.filter((m: any) => m.id?.startsWith("u") || m.id?.startsWith("a")).length - 2)
 })

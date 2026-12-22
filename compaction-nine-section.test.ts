@@ -245,3 +245,31 @@ test("precomputed prefixes leave later, unseen replies to the host", async () =>
   const { metadata } = await compact([user("u", "query")], { current })
   expect(metadata).toBeUndefined()
 })
+
+test("subagent reports keep up to 16k chars verbatim while background shell stays capped at 4.5k", async () => {
+  const subagentBody = "SUBAGENT-START " + "finding ".repeat(800) + "MIDDLE-FINDING " + "detail ".repeat(400) + "SUBAGENT-END"
+  const bgSubagent = `<background-result kind="subagent" state="completed" description="审查">${subagentBody}</background-result>`
+  const bgShell = `<background-result kind="shell" state="completed">${"log ".repeat(1500)}SHELL-MIDDLE ${"tail ".repeat(500)}</background-result>`
+  const current = [
+    { id: "u1", type: "user", text: "审查所有模块" },
+    { id: "bg1", type: "synthetic", text: bgSubagent },
+    { id: "bg2", type: "synthetic", text: bgShell },
+    { id: "a1", type: "assistant", content: [] },
+  ]
+  const { prompt, recent } = await compact([
+    user("u1", "审查所有模块"),
+    user("bg1", bgSubagent),
+    user("bg2", bgShell),
+    assistant("a1", call("s1", "subagent", { prompt: "audit" })),
+    result("s1", "subagent", subagentBody),
+  ], { current })
+  const bg1Out = recent.find((m: any) => m.id === "bg1")?.content[0]?.text ?? ""
+  const bg2Out = recent.find((m: any) => m.id === "bg2")?.content[0]?.text ?? ""
+  const syncOut = recent.find((m: any) => m.role === "tool")?.content[0]?.result?.value ?? ""
+  expect(bg1Out).toContain("MIDDLE-FINDING")
+  expect(bg1Out).not.toContain("omitted")
+  expect(syncOut).toBe(subagentBody)
+  expect(prompt).toContain("MIDDLE-FINDING")
+  expect(bg2Out).toContain("omitted")
+  expect(bg2Out).not.toContain("SHELL-MIDDLE")
+})

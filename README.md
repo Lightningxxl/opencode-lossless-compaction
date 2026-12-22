@@ -37,7 +37,8 @@ Token estimation uses `gpt-tokenizer` (`o200k_base`) via [`budget.ts`](budget.ts
 
 | Tool / Record Type | Initial Trim Target (chars) | Base Priority |
 |---|---|---:|
-| Errors, subagent conclusions, background results | 4,500 (head + tail) | 4 |
+| Subagent reports (`subagent`, `task`, `<background-result kind="subagent">`) | 16,000 (head + tail) | 4 |
+| Errors and background shell results | 4,500 (head + tail) | 4 |
 | Mutations (`edit`, `write`, `patch`, `apply_patch`) | 600 | 3 |
 | Execution (`shell`, `bash`, `execute`, `grep`, `webfetch`, etc.) | 3,000 | 2 |
 | Synthetic context / attachment placeholders | Summary note | 1 |

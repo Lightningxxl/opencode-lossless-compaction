@@ -22,7 +22,8 @@ const GENERIC_INPUT_LIMIT = 450
 
 const RECENT_READ_OUTPUT_LIMIT = 1_000
 const EXEC_OUTPUT_LIMIT = 3_000
-const HIGH_VALUE_OUTPUT_LIMIT = 4_500 // 报错输出与 subagent 结论
+const HIGH_VALUE_OUTPUT_LIMIT = 4_500 // 报错输出与后台 shell 结果
+const SUBAGENT_OUTPUT_LIMIT = 16_000 // subagent 结论尽量全文保留
 
 const OLD_TOOL_FALLBACK_LIMIT = 800
 const OLD_CALL_FALLBACK_LIMIT = 450
@@ -224,6 +225,7 @@ function trimInput(name: string, input: unknown, short = false): unknown {
 
 function formatToolOutput(toolName: string, rawOut: string, important: boolean, isRecentRead: boolean): string {
   if (!rawOut) return ""
+  if (toolName === "subagent" || toolName === "task") return clipHeadTail(rawOut, SUBAGENT_OUTPUT_LIMIT)
   if (important) return clipHeadTail(rawOut, HIGH_VALUE_OUTPUT_LIMIT)
   // 可再生外部状态（磁盘读操作）：较早的只保留轻量指针，避免 400 万字冗余挤掉不可再生信息
   if (READ_ONLY_TOOLS.has(toolName)) {
@@ -433,8 +435,9 @@ function prepareTranscript(messages: SessionCompaction["messages"], current: Ses
         else if (source?.type === "synthetic" || source?.type === "skill" || source?.type === "location-switched"
           || (source?.type === "user" && (source.files?.length || source.skills?.length) && part.text !== source.text)) {
           const background = text.includes("<background-result")
+          const backgroundSubagent = background && /<background-result\b[^>]*\bkind="subagent"/.test(text)
           entries.push({ messageID, kind: background ? "important" : "context",
-            text: `[Synthetic context]: ${background ? clipHeadTail(text, HIGH_VALUE_OUTPUT_LIMIT) : text}` })
+            text: `[Synthetic context]: ${background ? clipHeadTail(text, backgroundSubagent ? SUBAGENT_OUTPUT_LIMIT : HIGH_VALUE_OUTPUT_LIMIT) : text}` })
         } else entries.push({ messageID, kind: "user", text })
       }
     }

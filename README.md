@@ -46,6 +46,20 @@ Token estimation uses `gpt-tokenizer` (`o200k_base`) via [`budget.ts`](budget.ts
 
 Priority decays by 1 for every 20 newer tool/context records. Under budget pressure, lower-priority and older pairs are shortened further before being dropped as complete pairs.
 
+## Real-World Telemetry
+
+Measured from an anonymized 38-hour, tool-heavy coding & reverse-engineering session (**4,023 messages**, **74 consecutive auto-compactions**, 272k-window model triggering around ~230k):
+
+| Metric | Observed Result |
+|---|---|
+| Reliability | **74 / 74** succeeded, 100% 9/9 sections intact, 0 errors / retries / fallbacks |
+| Post-compaction input | **71.1k–75.3k** tokens (median **74.1k**, ~27% of window), ~156k net headroom per cycle |
+| Work per cycle | Median **21 assistant steps + 82 tool calls** (min 41, max 248) — zero short-cycling |
+| Prompt cache hit rate | Median **95.7%** between compactions (range **87.6%–98.8%**) |
+| Cross-compaction dialogue span (at #74) | **34 verbatim user turns + 145 assistant turns** spanning **15.2 hours / 71 compactions** (user prose = only **2.0%** of tail chars) |
+| Active tool floor (at #74) | **17 important / 4 change / 7 exec** from the latest ~7 minutes; **0 / 74** compactions ever starved non-read tools to zero |
+| Trade-off (summary latency) | Median **~70s** per compaction (38s–152s) on the configured summary model |
+
 > **Language note**: The nine-section summary prompt in [`compaction-nine-section.ts`](compaction-nine-section.ts#L65-L107) defaults to Chinese narrative while keeping file paths, code, commands, identifiers, and error strings verbatim. You can edit the `Rules:` bullet in `PROMPT` to use English or any other language.
 
 ## Installation
